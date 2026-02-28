@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>タクシー割り勘計算 | TaxiSplit</title>
+    <meta name="description" content="タクシー相乗りの料金を均等なお得額で分配する計算ツール。出発地から複数の降車地点への料金を公平に割り勘できます。">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Noto+Sans+JP:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="logo">
+                <span class="logo-icon">🚕</span>
+                <h1>TaxiSplit</h1>
+            </div>
+            <p class="tagline">相乗り料金をスマートに割り勘</p>
+        </header>
+
+        <!-- Progress Bar -->
+        <div class="progress-bar">
+            <div class="progress-step active" data-step="1">
+                <div class="step-number">1</div>
+                <div class="step-label">ルート設定</div>
+            </div>
+            <div class="progress-line"></div>
+            <div class="progress-step" data-step="2">
+                <div class="step-number">2</div>
+                <div class="step-label">料金入力</div>
+            </div>
+            <div class="progress-line"></div>
+            <div class="progress-step" data-step="3">
+                <div class="step-number">3</div>
+                <div class="step-label">結果</div>
+            </div>
+        </div>
+
+        <!-- Step 1: Route & Passenger Setup -->
+        <section id="step1" class="step-section active">
+            <!-- Map -->
+            <div class="card map-card">
+                <div class="card-header">
+                    <h2>📍 ルートマップ</h2>
+                </div>
+                <div id="map" class="map-container"></div>
+                <div id="map-click-indicator" class="map-click-indicator"></div>
+            </div>
+
+            <!-- Locations -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>🗺️ 地点設定</h2>
+                </div>
+                <div class="card-body">
+                    <div class="input-group">
+                        <label>出発地点</label>
+                        <div class="location-input-row">
+                            <input type="text" id="departure-input" placeholder="出発地を入力（例: 東京駅）" class="input-field">
+                            <button id="search-departure-btn" class="btn btn-secondary btn-sm" title="検索">🔍</button>
+                            <button id="map-pick-departure-btn" class="btn btn-secondary btn-sm"
+                                title="地図で選択">📍</button>
+                        </div>
+                        <div id="departure-suggestions" class="suggestions-dropdown"></div>
+                    </div>
+
+                    <div class="divider"></div>
+
+                    <div class="section-header">
+                        <h3>降車地点</h3>
+                        <button id="add-stop-btn" class="btn btn-accent btn-sm">+ 追加</button>
+                    </div>
+                    <div id="stops-list" class="stops-list">
+                        <!-- Dynamic stops added here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Passengers -->
+            <div class="card">
+                <div class="card-header">
+                    <h2>👥 乗車者</h2>
+                </div>
+                <div class="card-body">
+                    <div class="section-header">
+                        <h3>乗車者リスト</h3>
+                        <button id="add-passenger-btn" class="btn btn-accent btn-sm">+ 追加</button>
+                    </div>
+                    <div id="passengers-list" class="passengers-list">
+                        <!-- Dynamic passengers added here -->
+                    </div>
+                </div>
+            </div>
+
+            <button id="to-step2-btn" class="btn btn-primary btn-block" disabled>料金入力へ進む →</button>
+        </section>
+
+        <!-- Step 2: Fare Input -->
+        <section id="step2" class="step-section">
+            <div class="card">
+                <div class="card-header">
+                    <h2>💰 合計料金</h2>
+                </div>
+                <div class="card-body">
+                    <div class="input-group">
+                        <label>タクシーメーター料金（実際の合計）</label>
+                        <div class="yen-input">
+                            <span class="yen-symbol">¥</span>
+                            <input type="number" id="total-fare-input" placeholder="0" class="input-field input-large"
+                                min="0" step="10">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>🧾 個別想定料金</h2>
+                    <button id="auto-estimate-btn" class="btn btn-secondary btn-sm" title="距離から自動推定">⚡ 自動推定</button>
+                </div>
+                <div class="card-body">
+                    <p class="hint-text">各乗車者が個別にタクシーに乗った場合の想定料金を入力してください</p>
+                    <div id="individual-fares-list" class="individual-fares-list">
+                        <!-- Dynamic fare inputs added here -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="btn-row">
+                <button id="back-to-step1-btn" class="btn btn-ghost">← 戻る</button>
+                <button id="calculate-btn" class="btn btn-primary" disabled>計算する</button>
+            </div>
+        </section>
+
+        <!-- Step 3: Results -->
+        <section id="step3" class="step-section">
+            <div class="card result-summary-card">
+                <div class="card-header">
+                    <h2>🎉 割り勘結果</h2>
+                </div>
+                <div class="card-body">
+                    <div class="summary-stats">
+                        <div class="stat-item">
+                            <div class="stat-label">実際の合計</div>
+                            <div class="stat-value" id="result-total-fare">¥0</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">個別合計</div>
+                            <div class="stat-value" id="result-individual-total">¥0</div>
+                        </div>
+                        <div class="stat-item highlight">
+                            <div class="stat-label">総節約額</div>
+                            <div class="stat-value" id="result-total-savings">¥0</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2>👤 各乗車者の支払額</h2>
+                </div>
+                <div class="card-body">
+                    <div id="results-list" class="results-list">
+                        <!-- Dynamic results added here -->
+                    </div>
+                </div>
+            </div>
+
+            <div class="btn-row">
+                <button id="copy-result-btn" class="btn btn-secondary">📋 テキストでコピー</button>
+                <button id="restart-btn" class="btn btn-primary">🔄 やり直す</button>
+            </div>
+            <div id="copy-toast" class="toast">コピーしました！</div>
+        </section>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="app.js"></script>
+</body>
+
+</html>
