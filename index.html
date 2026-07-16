@@ -124,10 +124,10 @@
             <div class="card">
                 <div class="card-header">
                     <h2>🧾 個別想定料金</h2>
-                    <button id="auto-estimate-btn" class="btn btn-secondary btn-sm" title="距離から自動推定">⚡ 自動推定</button>
+                    <button id="auto-estimate-btn" class="btn btn-secondary btn-sm" title="ルートから再計算">↻ 再計算</button>
                 </div>
                 <div class="card-body">
-                    <p class="hint-text">各乗車者が個別にタクシーに乗った場合の想定料金を入力してください</p>
+                    <p id="fare-estimate-status" class="hint-text" role="status">出発地から各降車地までのルートをもとに、想定料金を自動計算します。必要な場合のみ金額を調整してください。</p>
                     <div id="individual-fares-list" class="individual-fares-list">
                         <!-- Dynamic fare inputs added here -->
                     </div>

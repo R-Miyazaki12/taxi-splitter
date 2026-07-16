@@ -562,32 +562,53 @@
     // =============================================
     // Auto-Estimate (OSRM)
     // =============================================
-    async function autoEstimateFares() {
+    function setEstimateStatus(message, isError = false) {
+        const status = document.getElementById('fare-estimate-status');
+        status.textContent = message;
+        status.style.color = isError ? 'var(--accent-danger)' : '';
+    }
+
+    async function autoEstimateFares({ overwrite = true } = {}) {
         const estimateBtn = document.getElementById('auto-estimate-btn');
         estimateBtn.disabled = true;
         estimateBtn.textContent = '⏳ 計算中...';
+        setEstimateStatus('各降車地までのルートと所要時間から、想定料金を計算しています…');
 
+        let estimatedCount = 0;
+        let failedCount = 0;
         try {
-            // For each passenger, calculate distance from departure to their stop
-            for (const passenger of state.passengers) {
+            // 同じ降車地の乗車者は、1回のルート検索結果を共有する
+            const stops = [...new Map(state.passengers.map(passenger => {
                 const stop = state.stops.find(s => s.id === passenger.stopId);
-                if (!stop || !stop.lat || !state.departure.lat) continue;
+                return [passenger.stopId, stop];
+            })).values()].filter(stop => stop && stop.lat != null && state.departure.lat != null);
 
+            const estimates = await Promise.all(stops.map(async stop => {
                 const coords = `${state.departure.lng},${state.departure.lat};${stop.lng},${stop.lat}`;
                 const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=false`;
-
                 try {
                     const response = await fetch(url);
                     const data = await response.json();
                     if (data.code === 'Ok' && data.routes.length > 0) {
                         const distanceKm = data.routes[0].distance / 1000;
-                        const estimatedFare = estimateTaxiFare(distanceKm);
-                        state.individualFares[passenger.id] = estimatedFare;
+                        return [stop.id, estimateTaxiFare(distanceKm, data.routes[0].duration)];
                     }
                 } catch (e) {
-                    // Skip this passenger
+                    // 手入力での利用は継続できるため、個別の失敗は後で案内する
                 }
-            }
+                return [stop.id, null];
+            }));
+
+            const faresByStop = new Map(estimates);
+            state.passengers.forEach(passenger => {
+                const estimatedFare = faresByStop.get(passenger.stopId);
+                if (estimatedFare != null && (overwrite || !state.individualFares[passenger.id])) {
+                    state.individualFares[passenger.id] = estimatedFare;
+                    estimatedCount += 1;
+                } else if (estimatedFare == null) {
+                    failedCount += 1;
+                }
+            });
 
             // Update inputs
             document.querySelectorAll('.individual-fare-input').forEach(input => {
@@ -599,15 +620,22 @@
 
             validateStep2();
         } catch (e) {
-            // Silently fail
+            failedCount = state.passengers.length;
         }
 
         estimateBtn.disabled = false;
-        estimateBtn.textContent = '⚡ 自動推定';
+        estimateBtn.textContent = '↻ 再計算';
+        if (failedCount === 0) {
+            setEstimateStatus(`${estimatedCount}人分の想定料金を自動入力しました。金額は必要に応じて調整できます。`);
+        } else if (estimatedCount > 0) {
+            setEstimateStatus(`${estimatedCount}人分を自動入力しました。取得できなかった地点は金額を手入力してください。`, true);
+        } else {
+            setEstimateStatus('想定料金を取得できませんでした。ネットワークを確認して再計算するか、金額を手入力してください。', true);
+        }
     }
 
-    function estimateTaxiFare(distanceKm) {
-        // Japanese taxi fare estimation (approximate, Tokyo rates)
+    function estimateTaxiFare(distanceKm, durationSeconds = 0) {
+        // 東京23区の代表的な運賃を使った概算。渋滞時の時間加算も含める。
         // Initial fare: ¥500 for first 1.096km
         // Additional: ¥100 per 255m
         const initialDistance = 1.096;
@@ -615,13 +643,11 @@
         const additionalRate = 100;
         const additionalDistance = 0.255;
 
-        if (distanceKm <= initialDistance) {
-            return initialFare;
-        }
-
-        const remainingDistance = distanceKm - initialDistance;
-        const additionalUnits = Math.ceil(remainingDistance / additionalDistance);
-        return initialFare + additionalUnits * additionalRate;
+        const distanceUnits = Math.max(0, Math.ceil((distanceKm - initialDistance) / additionalDistance));
+        // 低速走行時の時間加算を概算。走行時間のうち時速10km未満相当を対象にする。
+        const slowSeconds = Math.max(0, durationSeconds - (distanceKm / 10) * 3600);
+        const timeUnits = Math.floor(slowSeconds / 95);
+        return initialFare + (distanceUnits + timeUnits) * additionalRate;
     }
 
     // =============================================
@@ -809,6 +835,7 @@
         document.getElementById('to-step2-btn').addEventListener('click', () => {
             setupStep2();
             goToStep(2);
+            autoEstimateFares({ overwrite: false });
         });
 
         // Step 2 → Step 1
@@ -817,7 +844,7 @@
         });
 
         // Auto estimate
-        document.getElementById('auto-estimate-btn').addEventListener('click', autoEstimateFares);
+        document.getElementById('auto-estimate-btn').addEventListener('click', () => autoEstimateFares({ overwrite: true }));
 
         // Total fare input
         document.getElementById('total-fare-input').addEventListener('input', validateStep2);
